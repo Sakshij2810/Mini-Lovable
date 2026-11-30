@@ -12,7 +12,8 @@ export const tools: ChatFunctionTool[] = [
     type: "function",
     function: {
       name: "get_weather",
-      description: "Get weather of the City.",
+      description:
+        "Get current weather for a named city. Returns the resolved city and country, current weather measurements, an Open-Meteo weather code, and local observation time. It does not return a forecast.",
       parameters: {
         type: "object",
         properties: {
@@ -34,7 +35,7 @@ export const tools: ChatFunctionTool[] = [
     function: {
       name: "bash",
       description:
-        "Execute shell commands in the current workspace. Use this tool to inspect project structure, read and search files, execute scripts, run tests, manage dependencies, and perform development operations. Prefer targeted commands and limit large outputs. For large datasets or directories, inspect relevant portions instead of dumping everything at once. Tool output may be truncated, so retrieve additional information selectively when needed.",
+        "Run one shell command in the current workspace. Use for targeted file inspection, search, and development commands. Commands can modify workspace files. Execution times out after 30 seconds. Returned stdout is limited to 4,000 characters and stderr to 1,000 characters; large output is truncated. Prefer write_file for creating or replacing complete file contents.",
       parameters: {
         type: "object",
         properties: {
@@ -83,7 +84,7 @@ export const tools: ChatFunctionTool[] = [
     function: {
       name: "delegate_to_sub_agent",
       description:
-        "Delegate an independent task to a sub-agent. The sub-agent will execute the task and return its findings.",
+        "Assign one bounded, independent task to a child agent. The child starts with a fresh conversation, receives only the assigned task, and uses the same workspace and tool set. Its result is returned to the parent as this tool's result. Calls are handled sequentially, so do not assume parallel execution. Include necessary paths, constraints, expected deliverables, and what the parent needs reported. Avoid tasks that overlap with other file edits.",
       parameters: {
         type: "object",
         properties: {

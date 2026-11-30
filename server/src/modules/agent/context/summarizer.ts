@@ -1,7 +1,3 @@
-// ============================================================
-// STAGE 10 - summarization
-// ============================================================
-
 import {
   MAX_SUMMARY_TOKENS,
   SUMMARY_END,
@@ -14,114 +10,98 @@ import { SUMMARY_SYSTEM_PROMPT } from "../prompts/summary.prompt";
 import { logger } from "../utils/logger";
 import { estimateTokens } from "./context-estimator";
 
-/* getExistingSummary: 
-Why do we need this? Imagine compaction happens three times. We don't want the third summary to forget what the first two summaries contained.
-*/
-export function getExistingSummary(messages: ChatMessage[]): string {
-  const systemMessage = messages[0];
+/* getMessageContent(message):
 
-  if (
-    !systemMessage ||
-    systemMessage.role !== "system" ||
-    typeof systemMessage.content !== "string"
-  ) {
-    return "";
+Returns string content from a user message; other roles or non-string content return undefined.
+ */
+function getMessageContent(message: ChatMessage): string | undefined {
+  if (message.role !== "user" || typeof message.content !== "string") {
+    return undefined;
   }
 
-  const startIndex = systemMessage.content.indexOf(SUMMARY_START);
-
-  if (startIndex === -1) {
-    return "";
-  }
-
-  const contentStart = startIndex + SUMMARY_START.length;
-
-  const endIndex = systemMessage.content.indexOf(SUMMARY_END, contentStart);
-
-  if (endIndex === -1) {
-    return "";
-  }
-
-  return systemMessage.content.slice(contentStart, endIndex).trim();
+  return message.content;
 }
 
-/* updateSystemSummary:
-Important design decision: We store the summary inside the original system prompt rather than adding another conversation message. 
-This keeps your original system and user messages at indexes 0 and 1, so your Stage 9 protection logic continues working.
+/* isSummaryMessage(message):
+
+Checks whether a user message contains the summary markers.
 */
+export function isSummaryMessage(message: ChatMessage): boolean {
+  const content = getMessageContent(message);
 
-export function updateSystemSummary(
-  messages: ChatMessage[],
-  summary: string,
-): void {
-  const systemMessage = messages[0];
+  return Boolean(
+    content?.includes(SUMMARY_START) && content.includes(SUMMARY_END),
+  );
+}
 
-  if (
-    !systemMessage ||
-    systemMessage.role !== "system" ||
-    typeof systemMessage.content !== "string"
-  ) {
-    throw new Error("Unable to update conversation summary.");
-  }
+/* getExistingSummary(messages):
+Extracts the current summary from a marked summary message, so later summaries can build on it.
+*/
+export function getExistingSummary(messages: ChatMessage[]): string {
+  for (const message of messages) {
+    if (!isSummaryMessage(message)) continue;
 
-  const existingStart = systemMessage.content.indexOf(SUMMARY_START);
+    const content = getMessageContent(message);
+    if (!content) continue;
 
-  let baseSystemPrompt = systemMessage.content;
+    const startIndex = content.indexOf(SUMMARY_START);
+    const contentStart = startIndex + SUMMARY_START.length;
+    const endIndex = content.indexOf(SUMMARY_END, contentStart);
 
-  if (existingStart !== -1) {
-    const contentStart = existingStart + SUMMARY_START.length;
-    const existingEnd = systemMessage.content.indexOf(
-      SUMMARY_END,
-      contentStart,
-    );
-
-    if (existingEnd === -1) {
-      throw new Error("Existing conversation summary is malformed.");
+    if (startIndex !== -1 && endIndex !== -1) {
+      return content.slice(contentStart, endIndex).trim();
     }
-
-    baseSystemPrompt =
-      systemMessage.content.slice(0, existingStart) +
-      systemMessage.content.slice(existingEnd + SUMMARY_END.length);
   }
 
-  messages[0] = {
-    ...systemMessage,
-    content: `${baseSystemPrompt}${SUMMARY_START}${summary}${SUMMARY_END}`,
+  return "";
+}
+
+/* createSummaryMessage(summary):
+Wraps the summary in markers and creates a user-role message to include in the active conversation history.
+*/
+export function createSummaryMessage(summary: string): ChatMessage {
+  return {
+    role: "user",
+    content: [
+      "This is a summary of earlier conversation state. Use it as context",
+      "for the current task; it is not a new request.",
+      `${SUMMARY_START}${summary.trim()}${SUMMARY_END}`,
+    ].join("\n"),
   };
 }
 
-/* summarizeMessages: 
-this function makes a separate LLM request. It does not use runAgent() and does not execute tools. That keeps summarization independent from the agent loop.
-
+/* summarizeMessages(previousSummary, olderMessages):
+Makes the separate LLM call that combines the previous summary with older messages and returns an updated summary.
 */
 export async function summarizeMessages(
   previousSummary: string,
-  oldMessages: ChatMessage[],
+  olderMessages: ChatMessage[],
 ): Promise<string> {
   logger.compaction("Generating conversation summary...");
 
-  const response = await client.chat.completions.create({
-    model: MODEL,
-
-    messages: [
-      {
-        role: "system",
-        content: SUMMARY_SYSTEM_PROMPT.trim(),
-      },
-      {
-        role: "user",
-        content: `
+  const summarizerMessages: ChatMessage[] = [
+    {
+      role: "system",
+      content: SUMMARY_SYSTEM_PROMPT.trim(),
+    },
+    {
+      role: "user",
+      content: `
 Previous conversation summary:
 ${previousSummary || "No previous summary exists."}
 
 Older conversation messages to summarize:
-${JSON.stringify(oldMessages)}
+${JSON.stringify(olderMessages)}
 
-Create the updated conversation summary.
-        `.trim(),
-      },
-    ],
+Create an updated, standalone conversation summary. Preserve important facts
+from the previous summary and the older messages. Do not invent details.
+      `.trim(),
+    },
+  ];
 
+  const response = await client.chat.completions.create({
+    model: MODEL,
+    messages: summarizerMessages,
     max_completion_tokens: MAX_SUMMARY_TOKENS,
     reasoning_effort: "low",
   });
@@ -129,27 +109,7 @@ Create the updated conversation summary.
   const usage = response.usage;
 
   logger.tokens("Summarization token usage", {
-    estimatedInputTokens: estimateTokens(
-      [
-        {
-          role: "system",
-          content: SUMMARY_SYSTEM_PROMPT.trim(),
-        },
-        {
-          role: "user",
-          content: `
-Previous conversation summary:
-${previousSummary || "No previous summary exists."}
-
-Older conversation messages to summarize:
-${JSON.stringify(oldMessages)}
-
-Create the updated conversation summary.
-        `.trim(),
-        },
-      ],
-      [],
-    ),
+    estimatedInputTokens: estimateTokens(summarizerMessages, []),
     actualInputTokens: usage?.prompt_tokens ?? null,
     actualCompletionTokens: usage?.completion_tokens ?? null,
     actualTotalTokens: usage?.total_tokens ?? null,

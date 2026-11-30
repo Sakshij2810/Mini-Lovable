@@ -7,6 +7,7 @@ import { runAgent } from "../core/main-agent-loop/agent";
 import type { ChatMessage } from "../core/llm/llm.types";
 import { logger } from "../utils/logger";
 import { subAgentTools } from "./sub-agent.registry";
+import { sub_agent_system_prompt } from "../prompts/system.prompt";
 
 export async function runSubAgent(
   task: string,
@@ -24,18 +25,7 @@ export async function runSubAgent(
   const subAgentMessages: ChatMessage[] = [
     {
       role: "system",
-      content: `
-You are an autonomous sub-agent operating at Level ${currentDepth}.
-
-Your responsibilities:
-1. Understand the task assigned by your parent.
-2. Use available tools to complete your task.
-3. If the task can be broken into independent subtasks, delegate them using delegate_to_sub_agent.
-4. If delegation is unnecessary, execute the task yourself using available tools.
-5. Never delegate beyond Level 4.
-6. Return your findings to your parent.
-7. Do not invent results.
-      `.trim(),
+      content: sub_agent_system_prompt,
     },
     {
       role: "user",

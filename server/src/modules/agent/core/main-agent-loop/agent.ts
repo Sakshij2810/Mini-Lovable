@@ -244,6 +244,8 @@ export async function runAgent({
       );
 
       messages.push(...toolResults); // Append tool results to this agent's own history.
+      // Archive successful file writes before the next model request can add more history.
+      await compactMessages(messages, agentTools, agentName);
       turnCounter++; // Move to the next LLM iteration.
       continue;
     }
