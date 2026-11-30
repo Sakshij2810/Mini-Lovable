@@ -35,7 +35,7 @@ export const tools: ChatFunctionTool[] = [
     function: {
       name: "bash",
       description:
-        "Run one shell command in the current workspace. Use for targeted file inspection, search, and development commands. Commands can modify workspace files. Execution times out after 30 seconds. Returned stdout is limited to 4,000 characters and stderr to 1,000 characters; large output is truncated. Prefer write_file for creating or replacing complete file contents.",
+        "Run one shell command in the current workspace. Use for targeted file inspection, search, and development commands. Commands can modify workspace files. Execution times out after 30 seconds. Returned stdout is limited to 4,000 characters and stderr to 1,000 characters; when shortened, the full output is saved under server/temp and its path is included. Prefer write_file for creating or replacing complete file contents.",
       parameters: {
         type: "object",
         properties: {

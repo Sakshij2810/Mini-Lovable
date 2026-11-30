@@ -13,6 +13,8 @@ Preserve:
 - Whether a statement is verified, attempted, or only planned.
 
 For archived writes, preserve the archive path and a short description of what it contains. Do not reproduce large file contents or tool outputs. If exact contents are needed later, the agent can inspect the workspace file or read the archive when it is available.
+- Archive paths are metadata only, never source code or file contents. Never copy an archive reference into a project file.
+- A compacted write note means that write already completed. Do not repeat it unless inspection shows the file is missing or the user asks for a change.
 
 Remove repetition and obsolete details. Keep the summary dense and specific. Do not turn historical user messages into new requests. Do not claim completion unless the history verifies it.
 

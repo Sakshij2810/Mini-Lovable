@@ -1,5 +1,6 @@
 import { promisify } from "node:util";
 import { exec } from "node:child_process";
+import { archiveLargeToolOutput } from "../../../context/tool-output-archive";
 import { logger } from "../../../utils/logger";
 // ------------------------------------------------------------
 // Tool 2: BASH
@@ -34,6 +35,40 @@ function limitOutput(output: string, maxChars: number) {
 export async function bashTool(command: string) {
   logger.command(`running command: ${command}`);
 
+  async function formatResult(
+    exitCode: number | string,
+    rawStdout: string,
+    rawStderr: string,
+  ) {
+    const stdout = limitOutput(rawStdout, MAX_STDOUT_CHARS);
+    const stderr = limitOutput(rawStderr, MAX_STDERR_CHARS);
+    const wasTruncated = stdout.truncated || stderr.truncated;
+    let archivePath: string | undefined;
+
+    if (wasTruncated) {
+      try {
+        archivePath = await archiveLargeToolOutput({
+          command,
+          exitCode,
+          stdout: rawStdout,
+          stderr: rawStderr,
+        });
+      } catch (error) {
+        logger.warning("Could not save the complete Bash output archive.");
+        logger.debug("Bash output archive error", error);
+      }
+    }
+
+    return {
+      exitCode,
+      stdout: stdout.output,
+      stderr: stderr.output,
+      outputTruncated: wasTruncated,
+      originalOutputLength: stdout.originalLength + stderr.originalLength,
+      ...(archivePath ? { archivePath } : {}),
+    };
+  }
+
   try {
     const result = await execAsync(command, {
       cwd: process.cwd(),
@@ -41,28 +76,12 @@ export async function bashTool(command: string) {
       timeout: 30_000,
     });
 
-    const stdout = limitOutput(result.stdout, MAX_STDOUT_CHARS);
-
-    const stderr = limitOutput(result.stderr, MAX_STDERR_CHARS);
-
-    return {
-      exitCode: 0,
-      stdout: stdout.output,
-      stderr: stderr.output,
-      outputTruncated: stdout.truncated || stderr.truncated,
-      originalOutputLength: stdout.originalLength + stderr.originalLength,
-    };
+    return await formatResult(0, result.stdout, result.stderr);
   } catch (error: any) {
-    const stdout = limitOutput(error.stdout || "", MAX_STDOUT_CHARS);
-
-    const stderr = limitOutput(error.stderr || String(error), MAX_STDERR_CHARS);
-
-    return {
-      exitCode: error.code ?? 1,
-      stdout: stdout.output,
-      stderr: stderr.output,
-      outputTruncated: stdout.truncated || stderr.truncated,
-      originalOutputLength: stdout.originalLength + stderr.originalLength,
-    };
+    return await formatResult(
+      error.code ?? 1,
+      error.stdout || "",
+      error.stderr || String(error),
+    );
   }
 }

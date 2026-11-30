@@ -2,16 +2,12 @@
 // Tool 3: WRITE FILE
 // ------------------------------------------------------------
 
-import { writeFile } from "node:fs/promises";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 export async function writeFileTool(filePath: string, content: string) {
-  // Resolve paths relative to the agent's workspace.
   const workspaceRoot = path.resolve(process.cwd());
   const fullPath = path.resolve(workspaceRoot, filePath);
-
-  // Prevent path traversal outside the workspace.
   const relativePath = path.relative(workspaceRoot, fullPath);
 
   if (
@@ -25,15 +21,29 @@ export async function writeFileTool(filePath: string, content: string) {
     );
   }
 
-  // Create parent directories when necessary.
-  await mkdir(path.dirname(fullPath), { recursive: true });
+  try {
+    const existingContent = await readFile(fullPath, "utf8");
+    if (existingContent === content) {
+      return {
+        success: true,
+        file: relativePath,
+        bytesWritten: Buffer.byteLength(content, "utf8"),
+        alreadyCurrent: true,
+        message:
+          "The file already contains this exact content; no rewrite was performed. Continue with the next incomplete requirement.",
+      };
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
 
-  // Create or overwrite the file.
+  await mkdir(path.dirname(fullPath), { recursive: true });
   await writeFile(fullPath, content, "utf8");
 
   return {
     success: true,
     file: relativePath,
+    bytesWritten: Buffer.byteLength(content, "utf8"),
     message: "File written successfully.",
   };
 }

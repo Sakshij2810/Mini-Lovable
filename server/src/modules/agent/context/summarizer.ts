@@ -9,6 +9,7 @@ import type { ChatMessage } from "../core/llm/llm.types";
 import { SUMMARY_SYSTEM_PROMPT } from "../prompts/summary.prompt";
 import { logger } from "../utils/logger";
 import { estimateTokens } from "./context-estimator";
+import { recordGroqUsage } from "./usage-tracker";
 
 /* getMessageContent(message):
 
@@ -107,6 +108,10 @@ from the previous summary and the older messages. Do not invent details.
   });
 
   const usage = response.usage;
+
+  if (usage) {
+    recordGroqUsage(usage);
+  }
 
   logger.tokens("Summarization token usage", {
     estimatedInputTokens: estimateTokens(summarizerMessages, []),
