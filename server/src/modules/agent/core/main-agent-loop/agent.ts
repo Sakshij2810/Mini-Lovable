@@ -99,10 +99,10 @@ export async function runAgent({
       actualUsage = null;
 
       try {
-        console.log(
-          `\n--- ${agentName} | turn ${turnCounter + 1} | attempt ${attempt} ---\n` +
-            JSON.stringify(requestMessages, null, 2),
-        );
+        // console.log(
+        //   `\n--- ${agentName} | turn ${turnCounter + 1} | attempt ${attempt} ---\n` +
+        //     JSON.stringify(requestMessages, null, 2),
+        // );
 
         const stream = await client.chat.completions.create({
           ...request,

@@ -1,5 +1,5 @@
 // ======================================================================================================================================================================
-// 4. STAGE 10: ENTRY POINT
+// 4. Main Agent ENTRY POINT
 // ======================================================================================================================================================================
 
 import { MAX_AGENT_TURNS } from "./config/constants";
@@ -10,7 +10,7 @@ import { beginTaskUsage, finishTaskUsage } from "./context/usage-tracker";
 import { logger } from "./utils/logger";
 
 export async function main() {
-  logger.startup("\n🚀 Starting Stage 10");
+  logger.startup("Starting Main Agent");
   const startTime = Date.now();
   beginTaskUsage();
 

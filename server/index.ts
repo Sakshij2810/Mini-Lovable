@@ -1,5 +1,33 @@
-import { main } from "./src/modules/agent/agent.service";
+import app from "./app.js";
+import pool from "./src/database/db.js";
+import { env } from "./src/lib/env.js";
 
-console.log("Hello via Bun!");
+const PORT = env.PORT || 8000;
 
-main();
+async function startServer() {
+  if (!env.DATABASE_URL) {
+    throw new Error("DATABASE_URL is missing. Add it to your .env file.");
+  }
+
+  if (!env.JWT_SECRET) {
+    throw new Error("JWT_SECRET is missing. Add it to your .env file.");
+  }
+
+  await pool.query("SELECT 1");
+
+  console.log("PostgreSQL connected successfully!");
+
+  console.log("All background workers initialized.");
+
+  app.listen(PORT, () => {
+    console.log(`Server is running on PORT ${PORT}`);
+  });
+}
+
+startServer().catch((error) => {
+  console.log(error);
+  console.error("Could not start the server:", error.message);
+  process.exit(1);
+});
+
+// index.ts : starts the actual server.
