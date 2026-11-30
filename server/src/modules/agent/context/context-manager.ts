@@ -5,6 +5,7 @@ import {
 import type { ChatFunctionTool, ChatMessage } from "../core/llm/llm.types";
 import { logger } from "../utils/logger";
 import { estimateTokens } from "./context-estimator";
+import type { EmitAgentProgress } from "../run/agent-run.types";
 import { archiveSuccessfulWrite } from "./tool-output-archive";
 import {
   createSummaryMessage,
@@ -157,9 +158,17 @@ export async function compactMessages(
   messages: ChatMessage[],
   tools: ChatFunctionTool[],
   agentName: string,
+  onProgress?: EmitAgentProgress,
 ): Promise<void> {
   const archivedCount = await archiveSuccessfulWrites(messages, agentName);
   const tokenCount = estimateTokens(messages, tools);
+
+  if (archivedCount > 0) {
+    await onProgress?.({
+      type: "context.compacted",
+      data: { archivedWriteCount: archivedCount, estimatedTokens: tokenCount },
+    });
+  }
 
   if (tokenCount < MAX_CONTEXT_TOKENS) {
     if (archivedCount > 0) {
@@ -174,6 +183,10 @@ export async function compactMessages(
     `${agentName}: Context reached the summarization threshold (${MAX_CONTEXT_TOKENS} estimated tokens).`,
   );
   logger.tokens(`${agentName}: Estimated tokens before summarization: ${tokenCount}`);
+  await onProgress?.({
+    type: "context.summarization.started",
+    data: { estimatedTokens: tokenCount },
+  });
 
   const systemMessage = getSystemMessage(messages);
   const previousSummary = getExistingSummary(messages);
@@ -194,6 +207,10 @@ export async function compactMessages(
     logger.warning(
       `${agentName}: Context is over the threshold, but there is no older history to summarize; preserving the current request and tool exchange.`,
     );
+    await onProgress?.({
+      type: "context.summarization.skipped",
+      data: { reason: "No older messages can be summarized safely." },
+    });
     return;
   }
 
@@ -218,10 +235,18 @@ export async function compactMessages(
     );
     logger.info(agentName, `Before: ${tokenCount} estimated tokens`);
     logger.info(agentName, `After: ${finalTokenCount} estimated tokens`);
+    await onProgress?.({
+      type: "context.summarization.completed",
+      data: { beforeTokens: tokenCount, afterTokens: finalTokenCount },
+    });
   } catch (error) {
     logger.error(
       `${agentName}: Summarization failed. The existing conversation history is preserved.`,
       error,
     );
+    await onProgress?.({
+      type: "context.summarization.failed",
+      data: { message: "Summarization failed; the current history was preserved." },
+    });
   }
 }

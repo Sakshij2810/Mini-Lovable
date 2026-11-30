@@ -1,6 +1,7 @@
 import app from "./app.js";
 import pool from "./src/database/db.js";
 import { env } from "./src/lib/env.js";
+import { ensureAgentSchema, failInterruptedAgentRuns } from "./src/database/ensure-agent-schema.js";
 
 const PORT = env.PORT || 8000;
 
@@ -14,10 +15,15 @@ async function startServer() {
   }
 
   await pool.query("SELECT 1");
+  await ensureAgentSchema();
+  const interruptedRuns = await failInterruptedAgentRuns();
 
   console.log("PostgreSQL connected successfully!");
 
-  console.log("All background workers initialized.");
+  console.log("Agent run tables are ready.");
+  if (interruptedRuns > 0) {
+    console.log(`Marked ${interruptedRuns} interrupted agent run(s) as failed.`);
+  }
 
   app.listen(PORT, () => {
     console.log(`Server is running on PORT ${PORT}`);

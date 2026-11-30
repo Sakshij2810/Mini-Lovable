@@ -4,7 +4,9 @@
 
 import { MAX_AGENT_TURNS } from "./config/constants";
 import { runAgent } from "./core/main-agent-loop/agent";
-import { messages } from "./core/main-agent-loop/agent.factory";
+import { createAgentMessages } from "./core/main-agent-loop/agent.factory";
+import { main_agent_system_prompt } from "./prompts/system.prompt";
+import { prompt2 } from "./prompts/task.prompt";
 import { tools } from "./core/tools/tool-registry";
 import { beginTaskUsage, finishTaskUsage } from "./context/usage-tracker";
 import { logger } from "./utils/logger";
@@ -13,6 +15,9 @@ export async function main() {
   logger.startup("Starting Main Agent");
   const startTime = Date.now();
   beginTaskUsage();
+  const messages = createAgentMessages([
+    { role: "user", content: prompt2.trim() },
+  ], main_agent_system_prompt);
 
   try {
     // Start the root agent. Root agent is Level 1.

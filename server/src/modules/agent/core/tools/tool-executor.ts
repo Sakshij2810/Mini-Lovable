@@ -7,6 +7,12 @@ import { logger } from "../../utils/logger";
 import type { ToolCall, ToolMessage } from "../llm/llm.types";
 import { toolImplementors } from "./implementations/toolImplementation";
 import type { SubAgentRunner } from "./tool.types";
+import type { EmitAgentProgress } from "../../run/agent-run.types";
+
+interface ToolExecutionContext {
+  workspaceRoot: string;
+  onProgress?: EmitAgentProgress;
+}
 
 export async function executeToolCalls(
   toolCalls: ToolCall[],
@@ -15,6 +21,7 @@ export async function executeToolCalls(
   completedWrites: Set<string>,
   writeCounts: Map<string, number>,
   writeGuardAttempts: Map<string, number>,
+  context: ToolExecutionContext,
 ): Promise<ToolMessage[]> {
   const results: ToolMessage[] = [];
   const writesInThisBatch = new Set<string>();
@@ -25,6 +32,35 @@ export async function executeToolCalls(
     const functionArgs = JSON.parse(toolCall.function.arguments); // Convert JSON arguments into a JavaScript object.
 
     logger.tool(functionName, functionArgs);
+
+    const filePath = typeof functionArgs.path === "string"
+      ? functionArgs.path.slice(0, 500)
+      : undefined;
+    const commandText = typeof functionArgs.command === "string" ? functionArgs.command.toLowerCase() : "";
+    const isVerificationCommand = functionName === "bash" &&
+      /\b(test|check|lint|build|typecheck)\b/.test(commandText);
+    const progressLabel = functionName === "write_file"
+      ? "Writing a project file"
+      : isVerificationCommand
+        ? "Checking the project"
+        : functionName === "bash"
+          ? "Running a project command"
+        : functionName === "delegate_to_sub_agent"
+          ? "Delegating work to a sub-agent"
+          : "Running a tool";
+    await context.onProgress?.({
+        type: functionName === "delegate_to_sub_agent"
+          ? "subagent.started"
+          : isVerificationCommand
+            ? "phase.updated"
+            : "tool.started",
+      data: {
+        tool: functionName,
+        label: progressLabel,
+        ...(isVerificationCommand ? { phase: "verification" } : {}),
+        ...(filePath ? { path: filePath } : {}),
+      },
+    });
 
     let functionResponse: unknown;
 
@@ -49,7 +85,10 @@ export async function executeToolCalls(
       // ------------------------------------------------------
 
       case "bash": {
-        functionResponse = await toolImplementors.bash(functionArgs.command);
+        functionResponse = await toolImplementors.bash(
+          functionArgs.command,
+          context.workspaceRoot,
+        );
         break;
       }
 
@@ -97,6 +136,7 @@ export async function executeToolCalls(
         functionResponse = await toolImplementors.write_file(
           functionArgs.path,
           functionArgs.content,
+          context.workspaceRoot,
         );
         if (
           functionResponse &&
@@ -128,6 +168,8 @@ export async function executeToolCalls(
         functionResponse = await runSubAgent(
           functionArgs.task,
           currentDepth + 1,
+          context.workspaceRoot,
+          context.onProgress,
         );
 
         break;
@@ -141,6 +183,44 @@ export async function executeToolCalls(
         throw new Error(`Unknown tool call: ${functionName}`);
       }
     }
+
+    const responseObject =
+      functionResponse && typeof functionResponse === "object"
+        ? functionResponse as {
+            success?: boolean;
+            alreadyCurrent?: boolean;
+            blocked?: boolean;
+            exitCode?: number;
+            file?: string;
+            created?: boolean;
+            bytesWritten?: number;
+          }
+        : undefined;
+    const toolSucceeded = responseObject?.success ??
+      (typeof responseObject?.exitCode === "number"
+        ? responseObject.exitCode === 0
+        : !(typeof functionResponse === "string" && functionResponse.startsWith("INCOMPLETE:")));
+
+    if (functionName === "write_file" && filePath) {
+      if (responseObject?.success && !responseObject.alreadyCurrent && !responseObject.blocked) {
+        await context.onProgress?.({
+          type: responseObject.created ? "file.created" : "file.updated",
+          data: {
+            path: responseObject.file ?? filePath,
+            bytesWritten: responseObject.bytesWritten,
+          },
+        });
+      }
+    }
+    await context.onProgress?.({
+      type: functionName === "delegate_to_sub_agent" ? "subagent.completed" : "tool.completed",
+      data: {
+        tool: functionName,
+        label: progressLabel,
+        success: toolSucceeded,
+        ...(filePath ? { path: filePath } : {}),
+      },
+    });
 
     // --------------------------------------------------------
     // STEP 2: FORMAT TOOL RESPONSE

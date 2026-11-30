@@ -20,6 +20,8 @@ export async function runAgent({
   currentDepth,
   agentName,
   maxTurns,
+  workspaceRoot = process.cwd(),
+  onProgress,
 }: RunAgentOptions): Promise<string> {
   logger.agent(`${agentName} started at Level ${currentDepth}`);
 
@@ -34,12 +36,16 @@ export async function runAgent({
 
   while (turnCounter < maxTurns) {
     logger.turn(agentName, turnCounter + 1, maxTurns);
+    await onProgress?.({
+      type: "phase.updated",
+      data: { phase: "implementation", agent: agentName, turn: turnCounter + 1 },
+    });
 
     // --------------------------------------------------------
     // CONTEXT MANAGEMENT: CHECK AND COMPACT HISTORY
     // --------------------------------------------------------
 
-    await compactMessages(messages, agentTools, agentName); // This is necessary because summarization is asynchronous: the agent must wait for the summary before sending its next request to Groq.
+    await compactMessages(messages, agentTools, agentName, onProgress); // Wait for the summary before sending the next request.
 
     const estimatedPromptTokens = estimateTokens(messages, agentTools);
 
@@ -71,6 +77,8 @@ export async function runAgent({
 
     let collectedContent = "";
     let finishReason = "";
+    let pendingTextDelta = "";
+    let lastTextEventAt = Date.now();
 
     // A tool call may arrive in multiple chunks. -> Use its index to reconstruct the complete tool call.
     const toolCallsByIndex = new Map<
@@ -95,6 +103,8 @@ export async function runAgent({
       // Clear partial stream data before a retry.
       collectedContent = "";
       finishReason = "";
+      pendingTextDelta = "";
+      lastTextEventAt = Date.now();
       toolCallsByIndex.clear();
       actualUsage = null;
 
@@ -130,6 +140,15 @@ export async function runAgent({
           //  4.1 Accumulate streamed assistant text.
           if (choice?.delta.content) {
             collectedContent += choice.delta.content;
+            pendingTextDelta += choice.delta.content;
+            if (pendingTextDelta.length >= 80 || Date.now() - lastTextEventAt >= 120) {
+              await onProgress?.({
+                type: "assistant.delta",
+                data: { text: pendingTextDelta },
+              });
+              pendingTextDelta = "";
+              lastTextEventAt = Date.now();
+            }
           }
 
           // 4.2  Accumulate streamed tool-call fragments.
@@ -169,6 +188,14 @@ export async function runAgent({
           }
         }
 
+        if (pendingTextDelta) {
+          await onProgress?.({
+            type: "assistant.delta",
+            data: { text: pendingTextDelta },
+          });
+          pendingTextDelta = "";
+        }
+
         // The stream completed successfully. Continue with this response.
         break;
       } catch (error) {
@@ -197,6 +224,7 @@ export async function runAgent({
         // Retry Groq's malformed tool-call error once with an explicit
         // reminder to use only the declared function names.
         if (errorBody?.code === "tool_use_failed" && attempt === 1) {
+          await onProgress?.({ type: "assistant.reset", data: {} });
           const toolNames = agentTools
             .flatMap((tool) =>
               tool.type === "function" && tool.function
@@ -325,6 +353,7 @@ export async function runAgent({
         completedWriteSignatures,
         writeCounts,
         writeGuardAttempts,
+        { workspaceRoot, onProgress },
       );
 
       messages.push(...toolResults); // Append tool results to this agent's own history.

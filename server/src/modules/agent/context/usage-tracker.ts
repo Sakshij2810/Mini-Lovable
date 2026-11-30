@@ -1,4 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { MODEL } from "../config/models";
 
@@ -26,10 +27,20 @@ const emptyUsage = (): TokenUsage => ({
   totalTokens: 0,
 });
 
-let taskUsage = emptyUsage();
+const taskUsageStorage = new AsyncLocalStorage<TokenUsage>();
+let legacyTaskUsage = emptyUsage();
+let ledgerWriteQueue: Promise<void> = Promise.resolve();
 
 export function beginTaskUsage(): void {
-  taskUsage = emptyUsage();
+  legacyTaskUsage = emptyUsage();
+}
+
+export async function withTaskUsage<T>(
+  operation: () => Promise<T>,
+): Promise<{ result: T; usage: TokenUsage }> {
+  const usage = emptyUsage();
+  const result = await taskUsageStorage.run(usage, operation);
+  return { result, usage: { ...usage } };
 }
 
 export function recordGroqUsage(usage: {
@@ -37,6 +48,7 @@ export function recordGroqUsage(usage: {
   completion_tokens: number;
   total_tokens: number;
 }): void {
+  const taskUsage = taskUsageStorage.getStore() ?? legacyTaskUsage;
   taskUsage.calls++;
   taskUsage.inputTokens += usage.prompt_tokens;
   taskUsage.outputTokens += usage.completion_tokens;
@@ -63,7 +75,7 @@ async function readDailyLedger(date: string): Promise<DailyLedger> {
   return { date, model: MODEL, ...emptyUsage() };
 }
 
-export async function finishTaskUsage(): Promise<{
+export async function finishTaskUsage(taskUsage: TokenUsage = legacyTaskUsage): Promise<{
   task: TokenUsage;
   dailyTrackedTokens: number;
   dailyReferenceLimitTokens: number;
@@ -77,18 +89,22 @@ export async function finishTaskUsage(): Promise<{
       ? configuredLimit
       : FREE_PLAN_DAILY_TOKEN_REFERENCE;
 
-  const daily = await readDailyLedger(date);
-  daily.calls += taskUsage.calls;
-  daily.inputTokens += taskUsage.inputTokens;
-  daily.outputTokens += taskUsage.outputTokens;
-  daily.totalTokens += taskUsage.totalTokens;
-
-  try {
-    await mkdir(path.dirname(DAILY_LEDGER_PATH), { recursive: true });
-    await writeFile(DAILY_LEDGER_PATH, `${JSON.stringify(daily, null, 2)}\n`, "utf8");
-  } catch (error) {
-    console.warn("Could not save the local Groq daily usage ledger:", error);
-  }
+  let daily = await readDailyLedger(date);
+  const writeLedger = async () => {
+    daily = await readDailyLedger(date);
+    daily.calls += taskUsage.calls;
+    daily.inputTokens += taskUsage.inputTokens;
+    daily.outputTokens += taskUsage.outputTokens;
+    daily.totalTokens += taskUsage.totalTokens;
+    try {
+      await mkdir(path.dirname(DAILY_LEDGER_PATH), { recursive: true });
+      await writeFile(DAILY_LEDGER_PATH, `${JSON.stringify(daily, null, 2)}\n`, "utf8");
+    } catch (error) {
+      console.warn("Could not save the local Groq daily usage ledger:", error);
+    }
+  };
+  ledgerWriteQueue = ledgerWriteQueue.then(writeLedger, writeLedger);
+  await ledgerWriteQueue;
 
   return {
     task: { ...taskUsage },

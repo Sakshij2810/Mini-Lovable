@@ -6,8 +6,8 @@ import morgan from "morgan";
 import type { ErrorRequestHandler } from "express";
 
 import authRouter from "./src/api/routes/auth.routes.js";
+import agentRouter from "./src/api/routes/agent.routes.js";
 import { env } from "./src/lib/env.js";
-import { main } from "./src/modules/agent/agent.service.js";
 
 const app = express();
 
@@ -28,9 +28,7 @@ app.get("/", (req, res) => {
 });
 
 app.use("/api/v1/auth", authRouter);
-
-// console.log("Hello via Bun!");
-// main();
+app.use("/api/v1/agent", agentRouter);
 
 // Centralized error handling
 const errorHandler: ErrorRequestHandler = (err, req, res, next) => {

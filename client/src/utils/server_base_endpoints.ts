@@ -11,4 +11,8 @@ export const server_base_endpoints = {
     delete_img: (id: string) => `/api/v1/media/${id}`,
     get_analysis: (id: string) => `/api/v1/media/${id}/analysis`,
   },
+  agent: {
+    createRun: "/api/v1/agent/runs",
+    runEvents: (runId: string) => `/api/v1/agent/runs/${runId}/events`,
+  },
 };

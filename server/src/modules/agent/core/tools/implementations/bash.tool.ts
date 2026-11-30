@@ -32,7 +32,7 @@ function limitOutput(output: string, maxChars: number) {
   };
 }
 
-export async function bashTool(command: string) {
+export async function bashTool(command: string, workspaceRoot = process.cwd()) {
   logger.command(`running command: ${command}`);
 
   async function formatResult(
@@ -71,7 +71,7 @@ export async function bashTool(command: string) {
 
   try {
     const result = await execAsync(command, {
-      cwd: process.cwd(),
+      cwd: workspaceRoot,
       maxBuffer: 5 * 1024 * 1024,
       timeout: 30_000,
     });

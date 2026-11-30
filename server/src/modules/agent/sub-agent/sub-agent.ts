@@ -8,10 +8,13 @@ import type { ChatMessage } from "../core/llm/llm.types";
 import { logger } from "../utils/logger";
 import { subAgentTools } from "./sub-agent.registry";
 import { sub_agent_system_prompt } from "../prompts/system.prompt";
+import type { EmitAgentProgress } from "../run/agent-run.types";
 
 export async function runSubAgent(
   task: string,
   currentDepth: number,
+  workspaceRoot = process.cwd(),
+  onProgress?: EmitAgentProgress,
 ): Promise<string> {
   logger.agent(`Creating Sub-Agent at Level ${currentDepth}`);
   logger.info("Sub-Agent", `Assigned task: ${task}`);
@@ -25,7 +28,7 @@ export async function runSubAgent(
   const subAgentMessages: ChatMessage[] = [
     {
       role: "system",
-      content: sub_agent_system_prompt,
+      content: `${sub_agent_system_prompt}\n\nThe current project workspace is ${workspaceRoot}. Keep all file paths and shell commands inside this workspace.`,
     },
     {
       role: "user",
@@ -43,6 +46,8 @@ export async function runSubAgent(
     currentDepth,
     agentName: `Sub-Agent Level ${currentDepth}`,
     maxTurns: MAX_AGENT_TURNS,
+    workspaceRoot,
+    onProgress,
   });
 
   // ----------------------------------------------------------
