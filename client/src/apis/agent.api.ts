@@ -12,12 +12,14 @@ export async function createAgentRun(input: {
     runId: string;
     conversationId: string;
     status: "queued";
+    previewUrl?: string;
   }>(server_base_endpoints.agent.createRun, input);
 
   return {
     runId: data.runId,
     conversationId: data.conversationId,
     status: data.status,
+    ...(data.previewUrl ? { previewUrl: data.previewUrl } : {}),
   };
 }
 
@@ -50,6 +52,11 @@ export function subscribeToAgentRun(
     "context.summarization.skipped",
     "context.summarization.failed",
     "usage.updated",
+    "sandbox.starting",
+    "sandbox.ready",
+    "sandbox.recreated",
+    "preview.ready",
+    "preview.failed",
   ];
 
   const listeners = new Map<string, (event: MessageEvent<string>) => void>();

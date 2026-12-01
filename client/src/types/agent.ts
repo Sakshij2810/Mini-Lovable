@@ -2,6 +2,7 @@ export interface AgentRunCreated {
   runId: string;
   conversationId: string;
   status: "queued";
+  previewUrl?: string;
 }
 
 export interface AgentRunEvent {

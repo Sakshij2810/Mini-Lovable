@@ -1,5 +1,3 @@
-import { mkdir } from "node:fs/promises";
-import path from "node:path";
 import pool from "../../../database/db";
 import { main_agent_system_prompt } from "../prompts/system.prompt";
 import { MAX_AGENT_TURNS } from "../config/constants";
@@ -10,6 +8,8 @@ import type { ChatMessage } from "../core/llm/llm.types";
 import { appendAgentEvent, finalizeAgentRun } from "./agent-run.store";
 import type { EmitAgentProgress } from "./agent-run.types";
 import { finishTaskUsage, withTaskUsage } from "../context/usage-tracker";
+import { createAgentWorkspace, startProjectPreview } from "../sandbox/agent-workspace";
+import { SandboxNotFoundError } from "e2b";
 
 type ConversationMessage = ChatMessage;
 
@@ -20,18 +20,42 @@ export async function executeAgentRun(input: {
   history: ConversationMessage[];
 }): Promise<void> {
   const { runId, conversationId, userId, history } = input;
-  const workspaceRoot = path.resolve(process.cwd(), "outputs", conversationId);
   const emit: EmitAgentProgress = async (event) => {
     await appendAgentEvent(runId, event.type, event.data);
   };
-
-  const messages = createAgentMessages(
-    history,
-    `${main_agent_system_prompt}\n\nThe current project workspace is ${workspaceRoot}. All file paths and shell commands must stay inside this workspace.`,
-  );
+  const messages = createAgentMessages(history);
 
   try {
-    await mkdir(workspaceRoot, { recursive: true });
+    const conversation = await pool.query(
+      `SELECT sandbox_id FROM agent_conversations WHERE id = $1 AND user_id = $2`,
+      [conversationId, userId],
+    );
+    const previousSandboxId = conversation.rows[0]?.sandbox_id as string | null | undefined;
+    await emit({ type: "sandbox.starting", data: { reused: Boolean(previousSandboxId) } });
+    let workspace;
+    try {
+      workspace = (await createAgentWorkspace(previousSandboxId)).workspace;
+    } catch (error) {
+      if (!previousSandboxId || !(error instanceof SandboxNotFoundError)) throw error;
+      await emit({
+        type: "sandbox.recreated",
+        data: { message: "The previous sandbox expired. A fresh workspace was created for this request." },
+      });
+      const fresh = await createAgentWorkspace();
+      workspace = fresh.workspace;
+      await pool.query(
+        `UPDATE agent_conversations SET sandbox_id = NULL, preview_url = NULL, preview_port = NULL WHERE id = $1 AND user_id = $2`,
+        [conversationId, userId],
+      );
+    }
+    await pool.query(
+      `UPDATE agent_conversations SET sandbox_id = $1, updated_at = NOW() WHERE id = $2 AND user_id = $3`,
+      [workspace.sandboxId, conversationId, userId],
+    );
+    await emit({ type: "sandbox.ready", data: { reused: workspace.sandboxId === previousSandboxId } });
+    const workspaceRoot = workspace.root;
+    messages[0]!.content = `${main_agent_system_prompt}\n\nThe current project is isolated in an E2B sandbox at ${workspaceRoot}. All bash commands and file writes run inside that sandbox. Keep generated files inside this project directory. The sandbox persists for follow-up prompts in this conversation.`;
+
     await pool.query(
       `UPDATE agent_runs SET status = 'running', started_at = NOW() WHERE id = $1`,
       [runId],
@@ -47,10 +71,28 @@ export async function executeAgentRun(input: {
         agentName: "Main Agent",
         maxTurns: MAX_AGENT_TURNS,
         workspaceRoot,
+        workspace,
         onProgress: emit,
       }),
     );
     const usageSummary = await finishTaskUsage(usage);
+
+    let previewUrl: string | undefined;
+    let previewPort: number | undefined;
+    try {
+      await emit({ type: "phase.updated", data: { phase: "preview", message: "Starting the project preview." } });
+      const preview = await startProjectPreview(workspace);
+      previewUrl = preview.url;
+      previewPort = preview.port;
+      await pool.query(
+        `UPDATE agent_conversations SET preview_url = $1, preview_port = $2, updated_at = NOW() WHERE id = $3 AND user_id = $4`,
+        [previewUrl, previewPort, conversationId, userId],
+      );
+      await emit({ type: "preview.ready", data: { url: previewUrl, port: previewPort } });
+    } catch (previewError) {
+      const message = previewError instanceof Error ? previewError.message : "Could not start the preview.";
+      await emit({ type: "preview.failed", data: { message } });
+    }
 
     const persistedMessages = messages.filter((message) => message.role !== "system");
     await pool.query(
@@ -72,7 +114,7 @@ export async function executeAgentRun(input: {
       runId,
       status: "completed",
       eventType: "run.completed",
-      data: { runId, conversationId },
+      data: { runId, conversationId, ...(previewUrl ? { previewUrl } : {}) },
     });
   } catch (error) {
     const persistedMessages = messages.filter((message) => message.role !== "system");

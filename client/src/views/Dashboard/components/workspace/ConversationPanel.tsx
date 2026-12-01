@@ -12,12 +12,15 @@ import { useAgentChat } from "../../../../hooks/useAgentChat";
 
 interface ConversationPanelProps {
   userName: string;
+  onPreviewUrl?: (url: string | undefined) => void;
+  onPreviewError?: (message: string | undefined) => void;
+  onPreviewPending?: (pending: boolean) => void;
 }
 
-const ConversationPanel = ({ userName }: ConversationPanelProps) => {
+const ConversationPanel = ({ userName, onPreviewUrl, onPreviewError, onPreviewPending }: ConversationPanelProps) => {
   const [prompt, setPrompt] = useState("");
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const { messages, activity, isStreaming, isReconnecting, sendPrompt } = useAgentChat();
+  const { messages, activity, isStreaming, isReconnecting, sendPrompt } = useAgentChat(onPreviewUrl, onPreviewError, onPreviewPending);
 
   useEffect(() => {
     scrollContainerRef.current?.scrollTo({

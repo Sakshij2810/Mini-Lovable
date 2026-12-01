@@ -2,6 +2,7 @@ import { promisify } from "node:util";
 import { exec } from "node:child_process";
 import { archiveLargeToolOutput } from "../../../context/tool-output-archive";
 import { logger } from "../../../utils/logger";
+import type { AgentWorkspace } from "../../../sandbox/agent-workspace";
 // ------------------------------------------------------------
 // Tool 2: BASH
 // ------------------------------------------------------------
@@ -32,7 +33,7 @@ function limitOutput(output: string, maxChars: number) {
   };
 }
 
-export async function bashTool(command: string, workspaceRoot = process.cwd()) {
+export async function bashTool(command: string, workspace: AgentWorkspace | string = process.cwd()) {
   logger.command(`running command: ${command}`);
 
   async function formatResult(
@@ -70,12 +71,16 @@ export async function bashTool(command: string, workspaceRoot = process.cwd()) {
   }
 
   try {
+    if (typeof workspace !== "string") {
+      const result = await workspace.run(command, { timeoutMs: 30_000 });
+      return await formatResult(result.exitCode, result.stdout, result.stderr);
+    }
+
     const result = await execAsync(command, {
-      cwd: workspaceRoot,
+      cwd: workspace,
       maxBuffer: 5 * 1024 * 1024,
       timeout: 30_000,
     });
-
     return await formatResult(0, result.stdout, result.stderr);
   } catch (error: any) {
     return await formatResult(

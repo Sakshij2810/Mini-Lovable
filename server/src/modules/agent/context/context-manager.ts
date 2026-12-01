@@ -7,6 +7,7 @@ import { logger } from "../utils/logger";
 import { estimateTokens } from "./context-estimator";
 import type { EmitAgentProgress } from "../run/agent-run.types";
 import { archiveSuccessfulWrite } from "./tool-output-archive";
+import type { AgentWorkspace } from "../sandbox/agent-workspace";
 import {
   createSummaryMessage,
   getExistingSummary,
@@ -49,6 +50,7 @@ function messageContent(value: unknown): string {
 async function archiveSuccessfulWrites(
   messages: ChatMessage[],
   agentName: string,
+  workspace?: AgentWorkspace,
 ): Promise<number> {
   const candidate = structuredClone(messages) as unknown as MutableMessage[];
   let archivedCount = 0;
@@ -86,11 +88,17 @@ async function archiveSuccessfulWrites(
         const task = [...candidate.slice(0, index)]
           .reverse()
           .find((message) => message.role === "user")?.content;
-        const archivePath = await archiveSuccessfulWrite({
+        const archiveRecord = {
+          tool: "write_file",
           task: messageContent(task).slice(0, 4_000),
           path: args.path,
           content: args.content,
-        });
+          createdAt: new Date().toISOString(),
+        };
+        const archivePath = workspace
+          ? `.agent-archives/${crypto.randomUUID()}.json`
+          : await archiveSuccessfulWrite(archiveRecord);
+        if (workspace) await workspace.writeFile(archivePath, JSON.stringify(archiveRecord, null, 2));
 
         // Keep the assistant tool call and its matching tool result intact.
         // Only replace the large argument value that consumed prompt context.
@@ -159,8 +167,9 @@ export async function compactMessages(
   tools: ChatFunctionTool[],
   agentName: string,
   onProgress?: EmitAgentProgress,
+  workspace?: AgentWorkspace,
 ): Promise<void> {
-  const archivedCount = await archiveSuccessfulWrites(messages, agentName);
+  const archivedCount = await archiveSuccessfulWrites(messages, agentName, workspace);
   const tokenCount = estimateTokens(messages, tools);
 
   if (archivedCount > 0) {

@@ -21,6 +21,7 @@ export async function runAgent({
   agentName,
   maxTurns,
   workspaceRoot = process.cwd(),
+  workspace,
   onProgress,
 }: RunAgentOptions): Promise<string> {
   logger.agent(`${agentName} started at Level ${currentDepth}`);
@@ -45,7 +46,7 @@ export async function runAgent({
     // CONTEXT MANAGEMENT: CHECK AND COMPACT HISTORY
     // --------------------------------------------------------
 
-    await compactMessages(messages, agentTools, agentName, onProgress); // Wait for the summary before sending the next request.
+    await compactMessages(messages, agentTools, agentName, onProgress, workspace); // Wait for the summary before sending the next request.
 
     const estimatedPromptTokens = estimateTokens(messages, agentTools);
 
@@ -353,7 +354,7 @@ export async function runAgent({
         completedWriteSignatures,
         writeCounts,
         writeGuardAttempts,
-        { workspaceRoot, onProgress },
+        { workspaceRoot: workspace?.root ?? workspaceRoot, workspace, onProgress },
       );
 
       messages.push(...toolResults); // Append tool results to this agent's own history.

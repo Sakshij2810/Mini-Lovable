@@ -13,6 +13,16 @@ const activityLabel = (event: AgentRunEvent): string | undefined => {
         : `Agent phase: ${String(data.phase ?? "working")}`;
     case "tool.started":
       return typeof data.label === "string" ? data.label : "Using a tool";
+    case "sandbox.starting":
+      return data.reused ? "Reconnecting to this project sandbox" : "Creating an isolated project sandbox";
+    case "sandbox.ready":
+      return "Project sandbox ready";
+    case "sandbox.recreated":
+      return typeof data.message === "string" ? data.message : "Created a fresh project sandbox";
+    case "preview.ready":
+      return "Project preview is ready";
+    case "preview.failed":
+      return typeof data.message === "string" ? `Preview: ${data.message}` : "Could not start project preview";
     case "file.created":
       return `Created ${String(data.path ?? "a file")}`;
     case "file.updated":
@@ -34,11 +44,16 @@ const activityLabel = (event: AgentRunEvent): string | undefined => {
   }
 };
 
-export function useAgentChat() {
+export function useAgentChat(
+  onPreviewUrl?: (url: string | undefined) => void,
+  onPreviewError?: (message: string | undefined) => void,
+  onPreviewPending?: (pending: boolean) => void,
+) {
   const [messages, setMessages] = useState<AgentChatMessage[]>([]);
   const [activity, setActivity] = useState<string[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [isReconnecting, setIsReconnecting] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | undefined>();
   const conversationIdRef = useRef<string | undefined>(undefined);
   const assistantMessageIdRef = useRef<string | undefined>(undefined);
   const unsubscribeRef = useRef<(() => void) | undefined>(undefined);
@@ -53,6 +68,18 @@ export function useAgentChat() {
     setIsReconnecting(false);
     const label = activityLabel(event);
     if (label) setActivity((current) => [...current.slice(-5), label]);
+    if (event.type === "preview.ready" && typeof event.data.url === "string") {
+      setPreviewUrl(event.data.url);
+      onPreviewError?.(undefined);
+      onPreviewUrl?.(event.data.url);
+    }
+    if (event.type === "preview.failed") {
+      setPreviewUrl(undefined);
+      onPreviewUrl?.(undefined);
+      onPreviewError?.(typeof event.data.message === "string" ? event.data.message : "The project preview could not start.");
+      onPreviewPending?.(false);
+    }
+    if (event.type === "preview.ready") onPreviewPending?.(false);
 
     if (event.type === "assistant.delta" && typeof event.data.text === "string") {
       const messageId = assistantMessageIdRef.current;
@@ -92,11 +119,14 @@ export function useAgentChat() {
           message.id === messageId ? { ...message, content: failureMessage } : message,
         ));
       }
+      onPreviewPending?.(false);
+      onPreviewError?.(failureMessage);
       setIsStreaming(false);
       unsubscribeRef.current?.();
     }
 
     if (event.type === "run.completed") {
+      onPreviewPending?.(false);
       setIsStreaming(false);
       unsubscribeRef.current?.();
     }
@@ -115,6 +145,10 @@ export function useAgentChat() {
     ]);
     setActivity([]);
     setIsStreaming(true);
+    setPreviewUrl(undefined);
+    onPreviewUrl?.(undefined);
+    onPreviewError?.(undefined);
+    onPreviewPending?.(true);
 
     try {
       const run = await startRun.mutateAsync({
@@ -130,6 +164,7 @@ export function useAgentChat() {
       );
     } catch {
       setIsStreaming(false);
+      onPreviewPending?.(false);
       setMessages((current) => current.map((message) =>
         message.id === assistantId
           ? { ...message, content: "Could not start the agent. Check your connection and try again." }
@@ -144,6 +179,7 @@ export function useAgentChat() {
     activity,
     isStreaming: isStreaming || startRun.isPending,
     isReconnecting,
+    previewUrl,
     sendPrompt,
   };
 }

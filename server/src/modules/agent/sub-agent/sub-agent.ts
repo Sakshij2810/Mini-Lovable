@@ -9,12 +9,14 @@ import { logger } from "../utils/logger";
 import { subAgentTools } from "./sub-agent.registry";
 import { sub_agent_system_prompt } from "../prompts/system.prompt";
 import type { EmitAgentProgress } from "../run/agent-run.types";
+import type { AgentWorkspace } from "../sandbox/agent-workspace";
 
 export async function runSubAgent(
   task: string,
   currentDepth: number,
   workspaceRoot = process.cwd(),
   onProgress?: EmitAgentProgress,
+  workspace?: AgentWorkspace,
 ): Promise<string> {
   logger.agent(`Creating Sub-Agent at Level ${currentDepth}`);
   logger.info("Sub-Agent", `Assigned task: ${task}`);
@@ -47,6 +49,7 @@ export async function runSubAgent(
     agentName: `Sub-Agent Level ${currentDepth}`,
     maxTurns: MAX_AGENT_TURNS,
     workspaceRoot,
+    workspace,
     onProgress,
   });
 

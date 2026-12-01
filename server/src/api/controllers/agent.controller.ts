@@ -27,6 +27,7 @@ export async function createAgentRun(req: Request, res: Response) {
   let conversationId = "";
   let runId = "";
   let history: ChatMessage[] = [];
+  let existingPreviewUrl: string | null = null;
 
   try {
     await db.query("BEGIN");
@@ -43,7 +44,7 @@ export async function createAgentRun(req: Request, res: Response) {
 
     if (parsed.data.conversationId) {
       const conversation = await db.query(
-        `SELECT id, messages FROM agent_conversations WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+        `SELECT id, messages, preview_url FROM agent_conversations WHERE id = $1 AND user_id = $2 FOR UPDATE`,
         [parsed.data.conversationId, userId],
       );
       if (conversation.rowCount === 0) {
@@ -64,6 +65,7 @@ export async function createAgentRun(req: Request, res: Response) {
       history = Array.isArray(conversation.rows[0].messages)
         ? conversation.rows[0].messages as ChatMessage[]
         : [];
+      existingPreviewUrl = conversation.rows[0].preview_url as string | null;
     } else {
       const conversation = await db.query(
         `INSERT INTO agent_conversations (user_id) VALUES ($1) RETURNING id, messages`,
@@ -75,7 +77,7 @@ export async function createAgentRun(req: Request, res: Response) {
 
     history.push({ role: "user", content: parsed.data.prompt });
     await db.query(
-      `UPDATE agent_conversations SET messages = $1::jsonb, updated_at = NOW() WHERE id = $2`,
+      `UPDATE agent_conversations SET messages = $1::jsonb, preview_url = NULL, preview_port = NULL, updated_at = NOW() WHERE id = $2`,
       [JSON.stringify(history), conversationId],
     );
     const run = await db.query(
@@ -99,7 +101,7 @@ export async function createAgentRun(req: Request, res: Response) {
   }
 
   const runHistory = structuredClone(history);
-  res.status(202).json({ success: true, runId, conversationId, status: "queued" });
+  res.status(202).json({ success: true, runId, conversationId, status: "queued", previewUrl: existingPreviewUrl ?? undefined });
 
   void executeAgentRun({ runId, conversationId, userId, history: runHistory });
 }

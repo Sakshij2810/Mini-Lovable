@@ -1,8 +1,8 @@
 {
-  "date": "2026-11-30",
+  "date": "2026-12-01",
   "model": "openai/gpt-oss-20b",
-  "calls": 33,
-  "inputTokens": 78975,
-  "outputTokens": 3212,
-  "totalTokens": 82187
+  "calls": 19,
+  "inputTokens": 50041,
+  "outputTokens": 2304,
+  "totalTokens": 52345
 }

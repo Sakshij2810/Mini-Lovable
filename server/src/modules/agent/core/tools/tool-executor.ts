@@ -8,9 +8,11 @@ import type { ToolCall, ToolMessage } from "../llm/llm.types";
 import { toolImplementors } from "./implementations/toolImplementation";
 import type { SubAgentRunner } from "./tool.types";
 import type { EmitAgentProgress } from "../../run/agent-run.types";
+import type { AgentWorkspace } from "../../sandbox/agent-workspace";
 
 interface ToolExecutionContext {
   workspaceRoot: string;
+  workspace?: AgentWorkspace;
   onProgress?: EmitAgentProgress;
 }
 
@@ -87,7 +89,7 @@ export async function executeToolCalls(
       case "bash": {
         functionResponse = await toolImplementors.bash(
           functionArgs.command,
-          context.workspaceRoot,
+          context.workspace ?? context.workspaceRoot,
         );
         break;
       }
@@ -136,7 +138,7 @@ export async function executeToolCalls(
         functionResponse = await toolImplementors.write_file(
           functionArgs.path,
           functionArgs.content,
-          context.workspaceRoot,
+          context.workspace ?? context.workspaceRoot,
         );
         if (
           functionResponse &&
@@ -170,6 +172,7 @@ export async function executeToolCalls(
           currentDepth + 1,
           context.workspaceRoot,
           context.onProgress,
+          context.workspace,
         );
 
         break;

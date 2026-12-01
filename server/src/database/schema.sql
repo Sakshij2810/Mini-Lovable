@@ -23,9 +23,15 @@ CREATE TABLE IF NOT EXISTS agent_conversations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     messages JSONB NOT NULL DEFAULT '[]'::jsonb,
+    sandbox_id TEXT,
+    preview_url TEXT,
+    preview_port INTEGER,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE agent_conversations ADD COLUMN IF NOT EXISTS sandbox_id TEXT;
+ALTER TABLE agent_conversations ADD COLUMN IF NOT EXISTS preview_url TEXT;
+ALTER TABLE agent_conversations ADD COLUMN IF NOT EXISTS preview_port INTEGER;
 
 CREATE TABLE IF NOT EXISTS agent_runs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

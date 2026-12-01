@@ -24,6 +24,7 @@ const envSchema = z.object({
 
   // Redis
   REDIS_URL: z.string().url(),
+  E2B_API_KEY: z.string().min(1).optional(),
 });
 
 export const env = envSchema.parse(process.env);
